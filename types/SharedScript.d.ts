@@ -1,11 +1,11 @@
 /** @private */
-export const kGetNodeBuild: unique symbol;
+export declare const kGetNodeBuild: unique symbol;
 /** @private */
-export const kGetBrowserBuild: unique symbol;
+export declare const kGetBrowserBuild: unique symbol;
 /** @private */
-export const kGetNodeBuildURL: unique symbol;
+export declare const kGetNodeBuildURL: unique symbol;
 /** @private */
-export const kGetBrowserBuildURL: unique symbol;
+export declare const kGetBrowserBuildURL: unique symbol;
 /**
  * A SharedScript can be distributed amongst different clients and modified
  * at runtime.
@@ -17,8 +17,17 @@ export const kGetBrowserBuildURL: unique symbol;
  * the `ClientPluginScripting#attach` or `ServerPluginScripting#attach` methods.
  */
 export default class SharedScript {
+    #private;
     /** @hideconstructor */
     constructor(scriptState: any);
+    /** @private */
+    private get [kGetNodeBuild]();
+    /** @private */
+    private get [kGetBrowserBuild]();
+    /** @private */
+    private get [kGetNodeBuildURL]();
+    /** @private */
+    private get [kGetBrowserBuildURL]();
     /**
      * Name of the script (i.e. sanitized relative path)
      * @type {string}
@@ -106,14 +115,5 @@ export default class SharedScript {
      * @param {Function} callback - Callback function
      */
     onDetach(callback: Function): void;
-    /** @private */
-    private get [kGetNodeBuild]();
-    /** @private */
-    private get [kGetBrowserBuild]();
-    /** @private */
-    private get [kGetNodeBuildURL]();
-    /** @private */
-    private get [kGetBrowserBuildURL]();
-    #private;
 }
 //# sourceMappingURL=SharedScript.d.ts.map

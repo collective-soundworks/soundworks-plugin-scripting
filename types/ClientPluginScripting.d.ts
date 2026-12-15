@@ -1,3 +1,5 @@
+import { ClientPlugin } from '@soundworks/core/client.js';
+import SharedScript from './SharedScript.js';
 /**
  * Client-side representation of the soundworks' scripting plugin.
  *
@@ -8,10 +10,11 @@
  * @example
  * client.pluginManager.register('scripting', ClientPluginScripting, { dirname });
  */
-export default class ClientPluginScripting {
+export default class ClientPluginScripting extends ClientPlugin {
+    #private;
+    options: {};
     /** @private */
     private constructor();
-    options: {};
     /** @private */
     private start;
     /** @private */
@@ -19,7 +22,7 @@ export default class ClientPluginScripting {
     /**
      * Instance of the underlying filesystem plugin
      */
-    get filesystem(): any;
+    get filesystem(): null;
     /**
      * Returns the list of all available scripts.
      * @returns {Array}
@@ -41,14 +44,12 @@ export default class ClientPluginScripting {
      * function will allow to retrieve the given object from within scripts.
      * @param {Object} ctx - Object to store in global context
      */
-    setGlobalScriptingContext(ctx: any): void;
+    setGlobalScriptingContext(ctx: Object): void;
     /**
      * Attach to a script.
      * @param {string} name - Name of the script
      * @return {Promise<SharedScript>} Promise that resolves on a new Script instance.
      */
     attach(name: string): Promise<SharedScript>;
-    #private;
 }
-import SharedScript from './SharedScript.js';
 //# sourceMappingURL=ClientPluginScripting.d.ts.map

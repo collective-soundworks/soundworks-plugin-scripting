@@ -1,7 +1,9 @@
+import { ServerPlugin } from '@soundworks/core/server.js';
+import SharedScript from './SharedScript.js';
 /** @private */
-export const kScriptInfosByName: unique symbol;
+export declare const kScriptInfosByName: unique symbol;
 /** @private */
-export const kInternalState: unique symbol;
+export declare const kInternalState: unique symbol;
 /**
  * Server-side representation of the soundworks' scripting plugin.
  *
@@ -22,15 +24,16 @@ export const kInternalState: unique symbol;
  * @extends {ServerPlugin}
  *
  */
-export default class ServerPluginScripting {
-    /** @hideconstructor */
-    constructor(server: any, id: any, options: any);
+export default class ServerPluginScripting extends ServerPlugin {
+    #private;
     /**
      * @type {object}
      * @property {string|null} [dirname=null] - Path to the directory in which the script are located
      * @property {boolean} [verbose=false]
      */
     options: object;
+    /** @hideconstructor */
+    constructor(server: any, id: any, options: any);
     /** @private */
     private start;
     /** @private */
@@ -38,7 +41,7 @@ export default class ServerPluginScripting {
     /**
      * Instance of the underlying filesystem plugin.
      */
-    get filesystem(): any;
+    get filesystem(): null;
     /**
      * Returns the list of all available scripts.
      * @returns {Array}
@@ -58,7 +61,7 @@ export default class ServerPluginScripting {
      * function will allow to retrieve the given object from within scripts.
      * @param {Object} ctx - Object to store in global context
      */
-    setGlobalScriptingContext(ctx: any): void;
+    setGlobalScriptingContext(ctx: Object): void;
     /**
      * Register callback to execute when a script is created or deleted.
      * @param {Function} callback - Callback function to execute
@@ -73,7 +76,7 @@ export default class ServerPluginScripting {
      *  to match the plugin filesystem API, an object containing the 'dirname' key
      *  can also be passed
      */
-    switch(dirname: string | any): Promise<void>;
+    switch(dirname: string | Object): Promise<void>;
     /**
      * Attach to a script.
      * @param {string} name - Name of the script
@@ -81,10 +84,8 @@ export default class ServerPluginScripting {
      */
     attach(name: string): Promise<SharedScript>;
     /** @private */
-    private [kScriptInfosByName];
+    private #updateInternalState;
     /** @private */
-    private [kInternalState];
-    #private;
+    private #deleteScript;
 }
-import SharedScript from './SharedScript.js';
 //# sourceMappingURL=ServerPluginScripting.d.ts.map
