@@ -387,19 +387,17 @@ export default class ServerPluginScripting extends ServerPlugin {
             sourcemap: 'inline',
             minify: true,
           },
-          plugins: platform === 'node' ?
-            [
-              importMetaUrlPlugin(), // node only
-              swcPlugin.rollup(),
-              filterPlatformPlugin(),
-              updateStatePlugin(scriptState, platform, resolve, verbose),
-            ] :
-            [
-              swcPlugin.rollup(),
-              filterPlatformPlugin(),
-              updateStatePlugin(scriptState, platform, resolve, verbose),
-            ]
-        }
+          plugins: platform === 'node' ? [
+            importMetaUrlPlugin(), // node only
+            swcPlugin.rollup(),
+            filterPlatformPlugin(),
+            updateStatePlugin(scriptState, platform, resolve, verbose),
+          ] : [
+            swcPlugin.rollup(),
+            filterPlatformPlugin(),
+            updateStatePlugin(scriptState, platform, resolve, verbose),
+          ],
+        };
 
         config.push(options);
         initPromises.push(promise);

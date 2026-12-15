@@ -16,7 +16,7 @@ export function importMetaUrlPlugin() {
       code = code.replace(/\bimport\.meta\.url\b/g, dynamicUrl);
 
       return code;
-    }
+    },
   };
 }
 
@@ -54,7 +54,7 @@ export function filterPlatformPlugin() {
           this.error({ message: `Skipping target: ${build.platform}` });
         }
       }
-    }
+    },
   };
 }
 
@@ -109,7 +109,6 @@ export function updateStatePlugin(scriptState, platform, initPromiseResolve, ver
         // should rely on pluginCode, but it does not work...
         // https://rolldown.rs/reference/Interface.RolldownLog#plugincode
         const skipTargetFlag = /RolldownError: Skipping target/gm.test(err.message);
-        const { pendingBuildInfos } = scriptState;
 
         if (!skipTargetFlag) { // real build error
           console.log(err.message);
@@ -126,7 +125,7 @@ export function updateStatePlugin(scriptState, platform, initPromiseResolve, ver
         initPromiseResolve();
       }
     },
-    async generateBundle(options, bundle, isWrite) {
+    async generateBundle(_options, bundle, _isWrite) {
       for (let name in bundle) {
         if (verbose) {
           console.log(`> script "${scriptState.get('name')}" bundled for platform "${platform}"`);
@@ -137,6 +136,6 @@ export function updateStatePlugin(scriptState, platform, initPromiseResolve, ver
         await tryApplyPendingBuild(scriptState);
         initPromiseResolve();
       }
-    }
+    },
   };
 }
