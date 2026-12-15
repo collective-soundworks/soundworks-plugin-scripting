@@ -1,13 +1,19 @@
-import fs from 'node:fs';
-import url from 'node:url';
-
-import { isString, isPlainObject, counter } from '@ircam/sc-utils';
+import { isString, isPlainObject } from '@ircam/sc-utils';
 import { ServerPlugin } from '@soundworks/core/server.js';
 import pluginFilesystem from '@soundworks/plugin-filesystem/server.js';
-import esbuild from 'esbuild';
 
 import { sanitizeScriptName, kScriptStore } from './utils.js';
 import SharedScript from './SharedScript.js';
+
+// same build stack @soundworks/build
+import { watch } from 'rolldown';
+import { default as swcPlugin } from 'unplugin-swc';
+
+import {
+  importMetaUrlPlugin,
+  filterPlatformPlugin,
+  updateStatePlugin,
+} from './build-plugins.js';
 
 if (!globalThis.getGlobalScriptingContext) {
   globalThis.getGlobalScriptingContext = function() {
@@ -41,11 +47,13 @@ const scriptSchema = {
     type: 'string',
     default: null,
     nullable: true,
+    filterChange: false,
   },
   nodeBuild: {
     type: 'string',
     default: null,
     nullable: true,
+    filterChange: false,
   },
   buildError: {
     type: 'any',
@@ -86,6 +94,7 @@ export const kInternalState = Symbol('sw:plugin:scripting:internal-state');
  */
 export default class ServerPluginScripting extends ServerPlugin {
   #filesystem = null;
+  #watchers = null;
 
   /** @hideconstructor */
   constructor(server, id, options) {
@@ -103,7 +112,7 @@ export default class ServerPluginScripting extends ServerPlugin {
 
     // protected for testing purposes
     /** @private */
-    this[kScriptInfosByName] = new Map(); // <name>, { state, esbuildCtx[] }
+    this[kScriptInfosByName] = new Map(); // <name>, { state, pendingBuildInfos }
     /** @private */
     this[kInternalState] = null;
 
@@ -131,7 +140,7 @@ export default class ServerPluginScripting extends ServerPlugin {
         // Note that script updates are handled by esbuild.watch
         switch (type) {
           case 'create': {
-            await this.#createScript(node);
+            await this.#parseTree(node);
             break;
           }
           case 'delete': {
@@ -210,6 +219,8 @@ export default class ServerPluginScripting extends ServerPlugin {
    *  can also be passed
    */
   async switch(dirname) {
+    this.#clearWatchers();
+
     // support switch({ dirname }) API to match filesystem API
     if (isPlainObject(dirname)) {
       if (!('dirname' in dirname)) {
@@ -236,14 +247,15 @@ export default class ServerPluginScripting extends ServerPlugin {
       nameIdMap: [],
     });
 
-    await this.#filesystem.switch({ dirname, publicPath: `sw/plugin/${this.id}/scripting` });
+    await this.#filesystem.switch({ dirname });
 
     // allow plugin to be in some ideal state
     if (dirname === null) {
       return Promise.resolve();
     }
+
     // init all states from current tree
-    await this.#createScript(this.#filesystem.getTree());
+    await this.#parseTree(this.#filesystem.getTree());
     await this.#updateInternalState();
   }
 
@@ -283,8 +295,7 @@ export default class ServerPluginScripting extends ServerPlugin {
     let nameList = [];
     let nameIdMap = [];
 
-    for (let [name, infos] of this[kScriptInfosByName].entries()) {
-      const { state } = infos;
+    for (let [name, state] of this[kScriptInfosByName].entries()) {
       nameList.push(name);
       nameIdMap.push({ name, id: state.id });
     }
@@ -292,184 +303,124 @@ export default class ServerPluginScripting extends ServerPlugin {
     await this[kInternalState].set({ nameList, nameIdMap });
   }
 
-  /** @private */
-  async #createScript(node) {
+  async #parseTree(node) {
+    const javascriptNodes = this.#parseNode(node, []);
+
+    await this.#buildWatcher(javascriptNodes);
+    await this.#updateInternalState();
+  }
+
+  #parseNode(node, javascriptNodes) {
+    if (node.type === 'directory') {
+      for (let child of node.children) {
+        this.#parseNode(child, javascriptNodes);
+      }
+    }
+
     if (node.type === 'file' && node.extension === '.js') {
+      javascriptNodes.push(node);
+    }
+
+    return javascriptNodes;
+  }
+
+  #clearWatchers() {
+    if (this.#watchers) {
+      for (let watcher of Object.values(this.#watchers)) {
+        watcher.close();
+      }
+    }
+
+    this.#watchers = null;
+  }
+
+  async #buildWatcher(javascriptNodes) {
+    this.#clearWatchers();
+
+    // ensure the script state exists for each node in tree
+    for (let node of javascriptNodes) {
       const name = sanitizeScriptName(node.relPath);
+      const filename = node.path;
 
       if (!this[kScriptInfosByName].has(name)) {
-        const filename = node.path;
         const state = await this.server.stateManager.create(`sw:plugin:${this.id}:script`, {
           name,
           filename,
         });
 
-        // setup esbuild, await that first builds for both browser and node are done
-        const verbose = this.options.verbose;
-
-        if (verbose) {
-          console.log('> create script:', name, filename);
-        }
-
-        const platforms = ['browser', 'node'];
-        const buildContexts = [];
-        const { promise, resolve } = Promise.withResolvers();
-        const buildIds = [null, null];
-        const buildIgnored = {
-          browser: false,
-          node: false,
-        };
-        let buildResult = {
-          buildError: null,
-          runtimeError: null,
-        };
-
-        for (let index = 0; index < platforms.length; index++) {
-          // one counter for each platform, on build end, if both build ids are
-          // matching, update the state with build results
-          const platform = platforms[index];
-          const buildCounter = counter();
-
-          // allow to filter the platform from within the script with a comment on first line
-          // i.e. `// target: node` or `// target: browser`
-          const filterPlatformPlugin = {
-            name: `filter-${platform}`,
-            setup(build) {
-              // Load ".txt" files and return an array of words
-              build.onLoad({ filter: new RegExp(filename) }, async (args) => {
-                const content = await fs.promises.readFile(args.path, 'utf8');
-                const firstLine = content.split(/\r?\n/)[0];
-                const otherPlatform = platforms[1 - index];
-                const filterRegexp = new RegExp(`target: ${otherPlatform}`);
-
-                // the script has been marked for the other platform, ignore it
-                if (filterRegexp.test(firstLine)) {
-                  if (verbose) {
-                    console.log(`> "${filename}" script: platform ${platform} filtered`);
-                  }
-                  // mark as ignored for `${platform}-state`::onEnd plugin
-                  buildIgnored[platform] = true;
-                  // return empty content to go through build pipeline
-                  return {
-                    contents: '',
-                  };
-                }
-              });
-            },
-          };
-
-          const updateStatePlugin = {
-            name: `${platform}-state`,
-            setup(build) {
-              build.onEnd(result => {
-                const filename = build.initialOptions.entryPoints[0];
-
-                if (verbose) {
-                  console.log(`> update script (${platform}):`, filename);
-                }
-
-                const buildId = buildCounter();
-                buildIds[index] = buildId;
-
-                // populate build results
-                if (result.errors.length > 0) {
-                  // there can be a concurrency when a file is deleted or renamed where
-                  // the watcher tries to rebuild before `esbuild.dispose()` fulfills
-                  if (!/^Could not resolve/.test(result.errors[0].text)) {
-                    buildResult.buildError = result.errors[0];
-                  }
-                } else {
-                  buildResult[`${platform}Build`] = result.outputFiles[0].text;
-                }
-
-                if (buildIgnored[platform] === true) {
-                  buildResult[`${platform}Build`] = null;
-                  buildIgnored[platform] = false; // reset for next build
-                }
-
-                // if `buildIds` is filled with the same id, we can update the state and resolve
-                if (!buildIds.some(el => el !== buildId)) {
-                  state.set({ ...buildResult });
-                  // reset build results for next build
-                  buildResult = {
-                    buildError: null,
-                    runtimeError: null,
-                  };
-
-                  resolve();
-                }
-              });
-            },
-          };
-
-          const plugins = [filterPlatformPlugin, updateStatePlugin];
-
-          // @todo - define the behavior we want on browsers
-          // cf. https://github.com/evanw/esbuild/issues/1492#issuecomment-891676215
-          if (platform === 'node') {
-            const importMetaUrlPlugin = {
-              name: 'import.meta.url',
-              setup({ onLoad }) {
-                onLoad({ filter: /()/, namespace: 'file' }, args => {
-                  // `args.path` is absolute and then relies on the server filesystem.
-                  // We need to make it dynamic according `process.cwd()` so that
-                  // clients can tap into their own filesystem.
-                  const localUrl = url.pathToFileURL(args.path).href;
-                  const dynamicUrl = `'${localUrl.replace(process.cwd(), '\' + process.cwd() + \'')}'`;
-
-                  let code = fs.readFileSync(args.path, 'utf8');
-                  code = code.replace(/\bimport\.meta\.url\b/g, dynamicUrl);
-
-                  return { contents: code };
-                });
-              },
-            };
-
-            plugins.push(importMetaUrlPlugin);
-          }
-
-          const ctx = await esbuild.context({
-            entryPoints: [filename],
-            write: false,
-            bundle: true,
-            format: 'esm',
-            platform: platform,
-            // minify: true,
-            // keepNames: true, // important for instanceof checks
-            sourcemap: 'inline', // not sure we can actually use that
-            metafile: true,
-            plugins,
-          });
-
-          await ctx.watch();
-
-          buildContexts.push(ctx);
-        }
-
-        await promise;
-
-        this[kScriptInfosByName].set(name, { state, buildContexts });
-      }
-    } else if (node.type === 'directory') {
-      for (let child of node.children) {
-        await this.#createScript(child);
+        this[kScriptInfosByName].set(name, state);
       }
     }
+
+    // create 2 watchers for node and browser runtimes
+    this.#watchers = {};
+    const initPromises = [];
+
+    for (let platform of ['browser', 'node']) {
+      const config = [];
+
+      for (let node of javascriptNodes) {
+        const name = sanitizeScriptName(node.relPath);
+        const filename = node.path;
+        const verbose = this.options.verbose;
+
+        if (!this[kScriptInfosByName].has(name)) {
+          const state = await this.server.stateManager.create(`sw:plugin:${this.id}:script`, {
+            name,
+            filename,
+          });
+
+          this[kScriptInfosByName].set(name, state);
+        }
+
+        const scriptState = this[kScriptInfosByName].get(name);
+        const { promise, resolve } = Promise.withResolvers();
+
+        const options = {
+          input: filename,
+          platform,
+          watch: {
+            skipWrite: true,
+          },
+          output: {
+            format: 'esm',
+            sourcemap: 'inline',
+            minify: true,
+          },
+          plugins: platform === 'node' ?
+            [
+              importMetaUrlPlugin(), // node only
+              swcPlugin.rollup(),
+              filterPlatformPlugin(),
+              updateStatePlugin(scriptState, platform, resolve, verbose),
+            ] :
+            [
+              swcPlugin.rollup(),
+              filterPlatformPlugin(),
+              updateStatePlugin(scriptState, platform, resolve, verbose),
+            ]
+        }
+
+        config.push(options);
+        initPromises.push(promise);
+      }
+
+      this.#watchers[platform] = watch(config);
+      // cf. https://rolldown.rs/reference/Function.watch
+      this.#watchers[platform].on('event', (event) => {
+        if (event.code === 'BUNDLE_END') {
+          event.result.close();
+        }
+      });
+    }
+
+    return Promise.all(initPromises);
   }
 
   /** @private */
   async #deleteScript(name) {
-    const { state, buildContexts } = this[kScriptInfosByName].get(name);
+    const state = this[kScriptInfosByName].get(name);
     this[kScriptInfosByName].delete(name);
-
-    // Let's do this first:
-    // > When you are done with a context object, you can call dispose() on the
-    // > context to wait for existing builds to finish, stop watch and/or serve mode,
-    // > and free up resources.
-    // So if are in the middle of a build, the onEnd plugin will not crash
-    for (let ctx of buildContexts) {
-      await ctx.dispose();
-    }
 
     await state.delete();
   }
