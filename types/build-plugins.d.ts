@@ -10,6 +10,6 @@ export declare function updateStatePlugin(scriptState: any, platform: any, initP
     name: string;
     buildStart(): void;
     buildEnd(err: any): Promise<void>;
-    generateBundle(options: any, bundle: any, isWrite: any): Promise<void>;
+    generateBundle(_options: any, bundle: any, _isWrite: any): Promise<void>;
 };
 //# sourceMappingURL=build-plugins.d.ts.map
