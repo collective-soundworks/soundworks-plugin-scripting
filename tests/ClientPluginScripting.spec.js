@@ -1,3 +1,4 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -124,7 +125,6 @@ describe(`ClientPluginScripting`, () => {
 
       const plugin = await client.pluginManager.get('scripting');
       const script = await plugin.attach('export-default.js');
-      // console.log(script);
       // assert.equal(script instanceof Script, true); // does not work for whatever reason
       assert.equal(script.name, 'export-default.js');
       assert.isNotNull(script[kGetBrowserBuild]);
@@ -163,6 +163,7 @@ describe(`ClientPluginScripting`, () => {
             testCase = 1;
             const newContent = `// target: node\n${initialContent}`;
             fs.writeFileSync(pathname, newContent);
+            // resolve();
             break;
           }
           // node-only
@@ -170,7 +171,7 @@ describe(`ClientPluginScripting`, () => {
             assert.isNull(updates.browserBuild);
             assert.isNotNull(updates.nodeBuild);
 
-            // prepare test case 1
+            // prepare test case 2
             testCase = 2;
             const newContent = `// target: browser\n${initialContent}`;
             fs.writeFileSync(pathname, newContent);
@@ -181,8 +182,20 @@ describe(`ClientPluginScripting`, () => {
             assert.isNotNull(updates.browserBuild);
             assert.isNull(updates.nodeBuild);
 
-            resolve();
+            // prepare test case 3
+            testCase = 3;
+            const newContent = `// target: none\n${initialContent}`;
+            fs.writeFileSync(pathname, newContent);
             break;
+          }
+          // target none
+          case 3: {
+            assert.isNull(updates.browserBuild);
+            assert.isNull(updates.nodeBuild);
+
+            // reset content for next test
+            fs.writeFileSync(pathname, initialContent);
+            resolve();
           }
         }
       }, true);

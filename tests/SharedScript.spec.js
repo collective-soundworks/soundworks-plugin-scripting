@@ -1,3 +1,4 @@
+import { describe, it } from 'node:test';
 import path from 'node:path';
 
 import { Server } from '@soundworks/core/server.js';
