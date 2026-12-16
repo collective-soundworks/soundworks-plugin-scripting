@@ -232,7 +232,7 @@ export const ok = true;
             assert.isNull(updates.browserBuild, `test case ${testCase}: browserBuild should be null`);
             assert.isNotNull(updates.nodeBuild, `test case ${testCase}: nodeBuild should not be null`);
             const mod = await script.import();
-            assert.equal(mod.ok, true)
+            assert.equal(mod.ok, true);
 
             // prepare test case 1
             testCase = 1;
