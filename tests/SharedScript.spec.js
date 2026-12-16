@@ -33,7 +33,10 @@ const config = {
 describe(`SharedScript`, () => {
   it('# script getters', async () => {
     const server = new Server(config);
-    server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+    server.pluginManager.register('scripting', ServerPluginScripting, {
+      dirname,
+      verbose: false,
+    });
     await server.start();
 
     const plugin = await server.pluginManager.get('scripting');
@@ -52,7 +55,10 @@ describe(`SharedScript`, () => {
   describe('# script.import()', () => {
     it('should work with default export', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -66,7 +72,10 @@ describe(`SharedScript`, () => {
 
     it('should work with named export', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -80,7 +89,10 @@ describe(`SharedScript`, () => {
 
     it('should be able to import relative files', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -94,7 +106,10 @@ describe(`SharedScript`, () => {
 
     it('should be able to import packages', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -108,7 +123,10 @@ describe(`SharedScript`, () => {
 
     it('should be able to retrieve global context', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -125,7 +143,10 @@ describe(`SharedScript`, () => {
 
     it('should retrieve fresh module on consecutive imports', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -145,7 +166,10 @@ describe(`SharedScript`, () => {
   describe('# script.detach()', async () => {
     it('should not crash', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -164,7 +188,10 @@ describe(`SharedScript`, () => {
     // @todo - Find out how to test it properly
     it.skip('should cleanly catch and report errors in timeouts', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');

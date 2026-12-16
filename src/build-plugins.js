@@ -1,10 +1,15 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import url from 'node:url';
 
-// This plugin is installed only for node builds
+/**
+ * Node-only plugin, replace `import.meta.url` with pathname of the file
+ * in target filesystem
+ */
 export function importMetaUrlPlugin() {
   return {
     name: 'import-meta-url',
+    // @important: this plugin is installed only for node builds
     load(pathname) {
       // `pathname` is absolute and then relies on the server filesystem.
       // We need to make it dynamic according `process.cwd()` so that
@@ -20,51 +25,13 @@ export function importMetaUrlPlugin() {
   };
 }
 
-// export function resetStatePlugin(scriptState) {
-//   return {
-//     name: `filter-platform`,
-//     buildStart(build) {
-//       console.log('resetState');
-//       const { pendingBuildInfos } = scriptState;
-
-//       if (!pendingBuildInfos.resetCalled) {
-//         pendingBuildInfos.nodeBuild = undefined;
-//         pendingBuildInfos.browserBuild = undefined;
-//         pendingBuildInfos.buildError = undefined;
-//         pendingBuildInfos.resetCalled = true;
-//       }
-//     }
-//   };
-// }
-
-export function filterPlatformPlugin() {
-  return {
-    name: `filter-platform`,
-    buildStart(build) {
-      const pathname = build.input[0];
-      const content = fs.readFileSync(pathname, 'utf8');
-      const firstLine = content.split(/\r?\n/)[0];
-      const results = /target:\s(node|browser|none)/.exec(firstLine);
-
-      if (results !== null) {
-        const target = results[1];
-
-        if (target === 'none' || target !== build.platform) {
-          // skip further processing
-          this.error({ message: `Skipping target: ${build.platform}` });
-        }
-      }
-    },
-  };
-}
-
-
 
 // Update state plugin utilities
 const kPendingBuildInfos = Symbol('sw:plugin:scripting:script-state-pending-build-infos');
 
 // Commit both node and browser build at once in the shared state
-async function tryApplyPendingBuild(scriptState) {
+// This is important at startup for DX, but on next calls with
+async function tryApplyPendingBuild(scriptState, _platform) {
   const pendingBuildInfos = scriptState[kPendingBuildInfos];
 
   // if both pending build are either null or string, build is finished for this script
@@ -91,9 +58,27 @@ async function tryApplyPendingBuild(scriptState) {
   return false;
 }
 
-export function updateStatePlugin(scriptState, platform, initPromiseResolve, verbose) {
+function assumeNullScript(code) {
+  if (code.length === 0) {
+    return true;
+  }
+
+  if (code === 'export{};') {
+    return true;
+  }
+
+  return false;
+}
+
+function buildKey(platform) {
+  return `${platform}Build`;
+}
+
+
+// must be executed before `filterPlatformPlugin`
+export function initStatePlugin(scriptState) {
   return {
-    name: `update-state`,
+    name: `init-state`,
     buildStart() {
       if (!scriptState[kPendingBuildInfos]) {
         // state is private, we can safely monkey patch it
@@ -104,36 +89,72 @@ export function updateStatePlugin(scriptState, platform, initPromiseResolve, ver
         };
       }
     },
-    async buildEnd(err) {
-      if (err) {
-        // should rely on pluginCode, but it does not work...
-        // https://rolldown.rs/reference/Interface.RolldownLog#plugincode
-        const skipTargetFlag = /RolldownError: Skipping target/gm.test(err.message);
+  };
+}
 
-        if (!skipTargetFlag) { // real build error
-          console.log(err.message);
-          scriptState[kPendingBuildInfos].buildError = err.message;
-        } else {
-          if (verbose) {
-            console.log(`- skipped script "${scriptState.get('name')}" for platform ${platform}`);
+export function filterPlatformPlugin(scriptState, platform) {
+  return {
+    name: `filter-platform`,
+    transform(code, id) {
+      if (path.join(process.cwd(), scriptState.get('filename')) === id) {
+        const content = fs.readFileSync(id, 'utf8');
+        const firstLine = content.split(/\r?\n/)[0];
+        const results = /target:\s(node|browser|none)/.exec(firstLine);
+
+        if (results !== null) {
+          const target = results[1];
+
+          if (target === 'none' || target !== platform) {
+            // skip further processing
+            return `// skipping target: ${platform}`;
+          } else if (target === platform) {
+            // If the script has a target, it can be rebuilt alone (pipeline is not
+            // executed for the ignored target) when one of its dependency changes.
+            // In this case the other target stays undefined and pending build is
+            // never committed. To overcome this, we just park the other target as
+            // null now
+            const other = platform === 'node' ? 'browser' : 'node';
+            scriptState[kPendingBuildInfos][buildKey(other)] = null;
           }
         }
+      }
+    },
+  };
+}
 
-        scriptState[kPendingBuildInfos][`${platform}Build`] = null;
+export function updateStatePlugin(scriptState, platform, initPromiseResolve, verbose) {
+  return {
+    name: `update-state`,
+    async buildEnd(err) {
+      if (err) {
+        console.error(err.message);
 
-        await tryApplyPendingBuild(scriptState);
+        scriptState[kPendingBuildInfos].buildError = err.message;
+        scriptState[kPendingBuildInfos][buildKey(platform)] = null;
+
+        await tryApplyPendingBuild(scriptState, platform);
         initPromiseResolve();
       }
     },
     async generateBundle(_options, bundle, _isWrite) {
       for (let name in bundle) {
-        if (verbose) {
-          console.log(`> script "${scriptState.get('name')}" bundled for platform "${platform}"`);
+        const code = bundle[name].code;
+        // empty file or skipped due to platform
+        if (assumeNullScript(code)) {
+          scriptState[kPendingBuildInfos][buildKey(platform)] = null;
+
+          if (verbose) {
+            console.log(`- skipped script "${scriptState.get('name')}" for platform ${platform}`);
+          }
+        } else {
+          scriptState[kPendingBuildInfos][buildKey(platform)] = code;
+
+          if (verbose) {
+            console.log(`+ bundled script "${scriptState.get('name')}" for platform "${platform}"`);
+          }
         }
 
-        scriptState[kPendingBuildInfos][`${platform}Build`] = bundle[name].code;
-
-        await tryApplyPendingBuild(scriptState);
+        await tryApplyPendingBuild(scriptState, platform);
         initPromiseResolve();
       }
     },

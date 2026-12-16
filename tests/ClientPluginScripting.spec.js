@@ -37,7 +37,7 @@ describe(`ClientPluginScripting`, () => {
 
   beforeEach(async () => {
     server = new Server(config);
-    server.pluginManager.register('scripting', ServerPluginScripting);
+    server.pluginManager.register('scripting', ServerPluginScripting, { verbose: false });
     await server.start();
     serverPlugin = await server.pluginManager.get('scripting');
   });
@@ -134,12 +134,12 @@ describe(`ClientPluginScripting`, () => {
     });
 
     it('should be able to filter build target from the script', async () => {
-      await serverPlugin.switch({ dirname: staticScripts });
-
+      // reset initial content
       const pathname = path.join(import.meta.dirname, 'static-scripts', 'filter-platform.js');
       const initialContent = `export default 'coucou';`;
-      // reset initial content
       fs.writeFileSync(pathname, initialContent);
+
+      await serverPlugin.switch({ dirname: staticScripts });
 
       const client = new Client(config);
       client.pluginManager.register('scripting', ClientPluginScripting);
@@ -156,8 +156,8 @@ describe(`ClientPluginScripting`, () => {
         switch (testCase) {
           // isomorphic
           case 0: {
-            assert.isNotNull(updates.browserBuild);
-            assert.isNotNull(updates.nodeBuild);
+            assert.isNotNull(updates.browserBuild, `test case: ${testCase}, browserBuild should not be null`);
+            assert.isNotNull(updates.nodeBuild, `test case: ${testCase}, nodeBuild should not be null`);
 
             // prepare test case 1
             testCase = 1;
@@ -168,8 +168,8 @@ describe(`ClientPluginScripting`, () => {
           }
           // node-only
           case 1: {
-            assert.isNull(updates.browserBuild);
-            assert.isNotNull(updates.nodeBuild);
+            assert.isNull(updates.browserBuild, `test case: ${testCase}, browserBuild should be null`);
+            assert.isNotNull(updates.nodeBuild, `test case: ${testCase}, nodeBuild should not be null`);
 
             // prepare test case 2
             testCase = 2;
@@ -179,8 +179,8 @@ describe(`ClientPluginScripting`, () => {
           }
           // browser-only
           case 2: {
-            assert.isNotNull(updates.browserBuild);
-            assert.isNull(updates.nodeBuild);
+            assert.isNotNull(updates.browserBuild, `test case: ${testCase}, browserBuild should not be null`);
+            assert.isNull(updates.nodeBuild, `test case: ${testCase}, nodeBuild should be null`);
 
             // prepare test case 3
             testCase = 3;
@@ -190,12 +190,85 @@ describe(`ClientPluginScripting`, () => {
           }
           // target none
           case 3: {
-            assert.isNull(updates.browserBuild);
-            assert.isNull(updates.nodeBuild);
+            assert.isNull(updates.browserBuild, `test case: ${testCase}, browserBuild should be null`);
+            assert.isUndefined(updates.nodeBuild, `test case: ${testCase}, nodeBuild should not be in updates, already null`);
 
             // reset content for next test
             fs.writeFileSync(pathname, initialContent);
             resolve();
+          }
+        }
+      }, true);
+
+      return promise;
+    });
+
+    it('script with initial target should be updated', async () => {
+      const pathname = path.join(import.meta.dirname, 'static-scripts', 'node-only.js');
+      const initialContent = `\
+// target: node
+export const ok = true;
+      `;
+      // reset initial content
+      fs.writeFileSync(pathname, initialContent);
+
+      await serverPlugin.switch({ dirname: staticScripts });
+
+      const client = new Client(config);
+      client.pluginManager.register('scripting', ClientPluginScripting);
+      await client.start();
+
+      const plugin = await client.pluginManager.get('scripting');
+      const script = await plugin.attach('node-only.js');
+
+      let testCase = 0;
+
+      const { promise, resolve } = Promise.withResolvers();
+
+      script.onUpdate(async updates => {
+        switch (testCase) {
+          // isomorphic
+          case 0: {
+            assert.isNull(updates.browserBuild, `test case ${testCase}: browserBuild should be null`);
+            assert.isNotNull(updates.nodeBuild, `test case ${testCase}: nodeBuild should not be null`);
+            const mod = await script.import();
+            assert.equal(mod.ok, true)
+
+            // prepare test case 1
+            testCase = 1;
+            const newContent = `\
+// target: node
+export const ok = false;
+            `;
+            fs.writeFileSync(pathname, newContent);
+            break;
+          }
+          // node-only
+          case 1: {
+            assert.isUndefined(updates.browserBuild, `test case ${testCase}: browserBuild should not be in updates, already null`);
+            assert.isNotNull(updates.nodeBuild, `test case ${testCase}: nodeBuild should not be null`);
+            const mod = await script.import();
+            assert.equal(mod.ok, false);
+
+            // prepare test case 2
+            testCase = 2;
+            const newContent = `\
+export const ok = true;
+            `;
+            fs.writeFileSync(pathname, newContent);
+            break;
+          }
+          // browser-only
+          case 2: {
+            assert.isNotNull(updates.browserBuild, `test case ${testCase}: browserBuild should not be null`);
+            assert.isNotNull(updates.nodeBuild, `test case ${testCase}: nodeBuild should not be null`);
+            const mod = await script.import();
+            assert.equal(mod.ok, true);
+
+            // reset content for next test
+            fs.writeFileSync(pathname, initialContent);
+            resolve();
+            break;
           }
         }
       }, true);

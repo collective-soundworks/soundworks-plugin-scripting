@@ -12,6 +12,7 @@ import { default as swcPlugin } from 'unplugin-swc';
 import {
   importMetaUrlPlugin,
   filterPlatformPlugin,
+  initStatePlugin,
   updateStatePlugin,
 } from './build-plugins.js';
 
@@ -47,13 +48,11 @@ const scriptSchema = {
     type: 'string',
     default: null,
     nullable: true,
-    filterChange: false,
   },
   nodeBuild: {
     type: 'string',
     default: null,
     nullable: true,
-    filterChange: false,
   },
   buildError: {
     type: 'any',
@@ -94,7 +93,7 @@ export const kInternalState = Symbol('sw:plugin:scripting:internal-state');
  */
 export default class ServerPluginScripting extends ServerPlugin {
   #filesystem = null;
-  #watchers = null;
+  #watcher = null;
 
   /** @hideconstructor */
   constructor(server, id, options) {
@@ -107,7 +106,7 @@ export default class ServerPluginScripting extends ServerPlugin {
      */
     this.options = Object.assign({
       dirname: null,
-      verbose: false,
+      verbose: true,
     }, options);
 
     // protected for testing purposes
@@ -256,7 +255,6 @@ export default class ServerPluginScripting extends ServerPlugin {
 
     // init all states from current tree
     await this.#parseTree(this.#filesystem.getTree());
-    await this.#updateInternalState();
   }
 
   /**
@@ -305,7 +303,6 @@ export default class ServerPluginScripting extends ServerPlugin {
 
   async #parseTree(node) {
     const javascriptNodes = this.#parseNode(node, []);
-
     await this.#buildWatcher(javascriptNodes);
     await this.#updateInternalState();
   }
@@ -325,18 +322,15 @@ export default class ServerPluginScripting extends ServerPlugin {
   }
 
   #clearWatchers() {
-    if (this.#watchers) {
-      for (let watcher of Object.values(this.#watchers)) {
-        watcher.close();
-      }
+    if (this.#watcher) {
+      this.#watcher.close();
     }
 
-    this.#watchers = null;
+    this.#watcher = null;
   }
 
   async #buildWatcher(javascriptNodes) {
     this.#clearWatchers();
-
     // ensure the script state exists for each node in tree
     for (let node of javascriptNodes) {
       const name = sanitizeScriptName(node.relPath);
@@ -353,26 +347,24 @@ export default class ServerPluginScripting extends ServerPlugin {
     }
 
     // create 2 watchers for node and browser runtimes
-    this.#watchers = {};
     const initPromises = [];
+    const config = [];
 
-    for (let platform of ['browser', 'node']) {
-      const config = [];
+    for (let node of javascriptNodes) {
+      const name = sanitizeScriptName(node.relPath);
+      const filename = node.path;
+      const verbose = this.options.verbose;
 
-      for (let node of javascriptNodes) {
-        const name = sanitizeScriptName(node.relPath);
-        const filename = node.path;
-        const verbose = this.options.verbose;
+      if (!this[kScriptInfosByName].has(name)) {
+        const state = await this.server.stateManager.create(`sw:plugin:${this.id}:script`, {
+          name,
+          filename,
+        });
 
-        if (!this[kScriptInfosByName].has(name)) {
-          const state = await this.server.stateManager.create(`sw:plugin:${this.id}:script`, {
-            name,
-            filename,
-          });
+        this[kScriptInfosByName].set(name, state);
+      }
 
-          this[kScriptInfosByName].set(name, state);
-        }
-
+      for (let platform of ['browser', 'node']) {
         const scriptState = this[kScriptInfosByName].get(name);
         const { promise, resolve } = Promise.withResolvers();
 
@@ -389,12 +381,14 @@ export default class ServerPluginScripting extends ServerPlugin {
           },
           plugins: platform === 'node' ? [
             importMetaUrlPlugin(), // node only
+            initStatePlugin(scriptState),
+            filterPlatformPlugin(scriptState, platform),
             swcPlugin.rollup(),
-            filterPlatformPlugin(),
             updateStatePlugin(scriptState, platform, resolve, verbose),
           ] : [
+            initStatePlugin(scriptState),
+            filterPlatformPlugin(scriptState, platform),
             swcPlugin.rollup(),
-            filterPlatformPlugin(),
             updateStatePlugin(scriptState, platform, resolve, verbose),
           ],
         };
@@ -402,15 +396,15 @@ export default class ServerPluginScripting extends ServerPlugin {
         config.push(options);
         initPromises.push(promise);
       }
-
-      this.#watchers[platform] = watch(config);
-      // cf. https://rolldown.rs/reference/Function.watch
-      this.#watchers[platform].on('event', (event) => {
-        if (event.code === 'BUNDLE_END') {
-          event.result.close();
-        }
-      });
     }
+
+    this.#watcher = watch(config);
+    // cf. https://rolldown.rs/reference/Function.watch
+    this.#watcher.on('event', (event) => {
+      if (event.code === 'BUNDLE_END') {
+        event.result.close();
+      }
+    });
 
     return Promise.all(initPromises);
   }

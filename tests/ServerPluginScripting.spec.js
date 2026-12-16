@@ -35,7 +35,7 @@ const config = {
 describe(`ServerPluginScripting`, () => {
   describe(`# [private] plugin.constructor(server, id, options)`, async () => {
     it('should support no options', async () => {
-      const server = new Server(config);
+      const server = new Server(config, { verbose: false });
       server.pluginManager.register('scripting', ServerPluginScripting);
 
       await server.start();
@@ -46,6 +46,7 @@ describe(`ServerPluginScripting`, () => {
       const server = new Server(config);
       server.pluginManager.register('scripting', ServerPluginScripting, {
         dirname: null,
+        verbose: false,
       });
 
       await server.start();
@@ -56,6 +57,7 @@ describe(`ServerPluginScripting`, () => {
       const server = new Server(config);
       server.pluginManager.register('scripting', ServerPluginScripting, {
         dirname: staticScripts,
+        verbose: false,
       });
 
       await server.start();
@@ -67,6 +69,7 @@ describe(`ServerPluginScripting`, () => {
       const server = new Server(config);
       server.pluginManager.register('scripting', ServerPluginScripting, {
         dirname: 42,
+        verbose: false,
       });
 
       let errored = false;
@@ -90,6 +93,7 @@ describe(`ServerPluginScripting`, () => {
       const server = new Server(config);
       server.pluginManager.register('scripting', ServerPluginScripting, {
         dirname: staticScripts,
+        verbose: false,
       });
 
       await server.init();
@@ -113,7 +117,7 @@ describe(`ServerPluginScripting`, () => {
   describe('# plugin.switch(dirname)', () => {
     it(`should switch properly`, async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting);
+      server.pluginManager.register('scripting', ServerPluginScripting, { verbose: false });
 
       await server.start();
 
@@ -163,7 +167,10 @@ describe(`ServerPluginScripting`, () => {
   describe('# plugin.attach(name) -> Script', () => {
     it('should throw if script name is not a string', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname: staticScripts });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname: staticScripts,
+        verbose: false,
+      });
 
       await server.start();
 
@@ -186,7 +193,10 @@ describe(`ServerPluginScripting`, () => {
 
     it('should throw if script does not exists', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname: staticScripts });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname: staticScripts,
+        verbose: false,
+      });
 
       await server.start();
 
@@ -209,7 +219,10 @@ describe(`ServerPluginScripting`, () => {
 
     it('should return a script instance', async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting, { dirname: staticScripts });
+      server.pluginManager.register('scripting', ServerPluginScripting, {
+        dirname: staticScripts,
+        verbose: false,
+      });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
@@ -227,7 +240,7 @@ describe(`ServerPluginScripting`, () => {
   describe('# plugin.setScriptingContext(ctx) | globalThis.getScriptingContext()', () => {
     it(`should update global context`, async () => {
       const server = new Server(config);
-      server.pluginManager.register('scripting', ServerPluginScripting);
+      server.pluginManager.register('scripting', ServerPluginScripting, { verbose: false });
       await server.start();
 
       const plugin = await server.pluginManager.get('scripting');
